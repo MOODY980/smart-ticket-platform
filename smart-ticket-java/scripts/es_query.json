@@ -1,0 +1,1 @@
+{"query":{"bool":{"must":[{"multi_match":{"query":"VPN","fields":["content"]}}]}},"size":3}

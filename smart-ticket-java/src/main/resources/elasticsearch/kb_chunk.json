@@ -1,0 +1,24 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "analysis": {
+      "analyzer": {
+        "default": {
+          "type": "standard"
+        }
+      }
+    }
+  },
+  "mappings": {
+    "properties": {
+      "id":           { "type": "long" },
+      "documentId":   { "type": "long" },
+      "version":      { "type": "integer" },
+      "chunkNo":      { "type": "integer" },
+      "content":      { "type": "text", "analyzer": "standard" },
+      "category":     { "type": "keyword" },
+      "accessLevel":  { "type": "keyword" }
+    }
+  }
+}

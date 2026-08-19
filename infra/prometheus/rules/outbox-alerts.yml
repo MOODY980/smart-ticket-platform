@@ -1,0 +1,43 @@
+groups:
+  - name: outbox_alerts
+    interval: 30s
+    rules:
+      - alert: OutboxPendingBacklog
+        expr: outbox_pending > 100
+        for: 5m
+        labels:
+          severity: warning
+          service: smart-ticket-java
+        annotations:
+          summary: "Outbox pending backlog growing"
+          description: "Outbox pending event count {{ $value }} (>100 for 5 minutes). Check RabbitMQ availability and OutboxRelay logs."
+
+      - alert: OutboxOldestPending
+        expr: outbox_oldest_pending_age_seconds > 600
+        for: 1m
+        labels:
+          severity: critical
+          service: smart-ticket-java
+        annotations:
+          summary: "Oldest pending outbox event exceeded 10 minutes"
+          description: "Oldest pending event age is {{ $value }}s. Likely cause: downstream consumer unreachable, or publish errors keep retrying with backoff."
+
+      - alert: OutboxPermanentFailures
+        expr: increase(outbox_publish_failed_permanent_total[5m]) > 5
+        for: 1m
+        labels:
+          severity: critical
+          service: smart-ticket-java
+        annotations:
+          summary: "Permanent Outbox publish failures detected"
+          description: "More than 5 events reached maxAttempts in last 5m. Investigate payload corruption or unrecoverable downstream error."
+
+      - alert: OutboxPublishFailureSpike
+        expr: rate(outbox_publish_failure_total[5m]) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          service: smart-ticket-java
+        annotations:
+          summary: "Sustained Outbox publish failures"
+          description: "Publish failure rate {{ $value }}/s for 5 minutes. Likely RabbitMQ or network issue."

@@ -1,0 +1,137 @@
+server:
+  port: 8080
+  servlet:
+    context-path: /api
+
+spring:
+  application:
+    name: smart-ticket-java
+  profiles:
+    active: dev
+  datasource:
+    url: jdbc:mysql://localhost:3306/smart_ticket?useSSL=false&serverTimezone=Asia/Shanghai&useUnicode=true&characterEncoding=utf8&allowPublicKeyRetrieval=true
+    username: root
+    password: root
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  rabbitmq:
+    host: ${SPRING_RABBITMQ_HOST:localhost}
+    port: ${SPRING_RABBITMQ_PORT:5672}
+    username: ${SPRING_RABBITMQ_USERNAME:guest}
+    password: ${SPRING_RABBITMQ_PASSWORD:guest}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    listener:
+      simple:
+        acknowledge-mode: manual
+        prefetch: 16
+        retry:
+          enabled: true
+          initial-interval: 2s
+          max-attempts: 3
+          multiplier: 2.0
+  elasticsearch:
+    uris: ${SPRING_ELASTICSEARCH_URIS:http://localhost:9200}
+    connection-timeout: 5s
+    socket-timeout: 30s
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+    default-property-inclusion: non_null
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:sql/schema.sql
+      data-locations: classpath:sql/data.sql
+      continue-on-error: true
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    db-config:
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+      id-type: auto
+
+jwt:
+  secret: ${JWT_SECRET:smart-ticket-platform-please-change-this-secret-in-production-2026}
+  expiration: 86400000  # 24h
+  header: Authorization
+  prefix: "Bearer "
+
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn
+
+logging:
+  level:
+    com.platform.ticket: debug
+    org.springframework.security: info
+
+# Production: Actuator + Prometheus (dev profile exposes more)
+management:
+  endpoints:
+    web:
+      base-path: /actuator
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: when_authorized
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+  # Phase 3: RAG 配置
+knowledge:
+  ollama:
+    base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+    model: ${OLLAMA_MODEL:qwen2.5:7b}
+    timeout-ms: 30000
+  # Phase 6: embedding 配置
+  embedding:
+    base-url: ${OLLAMA_EMBED_BASE_URL:http://localhost:11434}
+    model: ${OLLAMA_EMBED_MODEL:nomic-embed-text}
+    dimension: 768
+    timeout-ms: 30000
+    batch-size: 32
+  retrieval:
+    top-k: 4
+    min-score: 0.0
+  # Mock LLM 开关: 验证环境无本地 Ollama 时设为 true,
+  # Phase 3 真实部署应改为 false 走 Ollama。
+  mock:
+    enabled: ${KNOWLEDGE_MOCK:false}
+  # Phase 5: ES 检索开关 (ES 不可用时回退到 MySQL FULLTEXT).
+  search:
+    enabled: ${KNOWLEDGE_SEARCH_ENABLED:false}
+    index-name: kb_chunk
+    bm25-size: 50
+    default-analyzer: standard
+
+# Phase 4: Transactional Outbox + RabbitMQ
+outbox:
+  relay:
+    enabled: ${OUTBOX_RELAY_ENABLED:true}
+    poll-interval-ms: 5000
+    batch-size: 100
+    max-attempts: 10
+    base-backoff-seconds: 5
+
+# Phase 4: 事件总线
+eventbus:
+  exchange: ticket-events
+  ticket-queue: ticket.audit.q
+  knowledge-queue: knowledge.analytics.q
+  # Phase 5: ES 索引专用队列
+  knowledge-index-queue: knowledge.indexed.q
+  ticket-routing-prefix: ticket.
+  knowledge-routing-prefix: knowledge.

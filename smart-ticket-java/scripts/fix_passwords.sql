@@ -1,0 +1,2 @@
+UPDATE sys_user SET password='$2b$10$WRJJIwTs1Z./J8GWKHmarOryAZ8aIDl8/Fuu9kc4NhMg8XNf6iCSm' WHERE username IN ('admin','agent','agent2','user');
+SELECT username, password FROM sys_user WHERE deleted=0;

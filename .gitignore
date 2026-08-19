@@ -1,0 +1,53 @@
+# 忽略构建产物与 IDE 配置
+target/
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+build/
+out/
+*.log
+HELP.md
+.mvn/
+mvnw
+mvnw.cmd
+
+# Java 制品
+*.jar
+*.war
+*.class
+*.original
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# 数据 & 模型
+*.joblib
+models/*.joblib
+
+# 敏感配置
+infra/.env
+**/application-prod.yml
+**/application-local.yml
+*.pem
+*.key
+
+# Docker 数据/缓存
+infra/data/
+.gitkeep
+
+# 操作系统
+.DS_Store
+Thumbs.db
+
+# 测试报告
+test-output/
+allure-results/
+coverage/

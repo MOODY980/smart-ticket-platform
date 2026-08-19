@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.platform.ticket.mapper.OutboxEventMapper">
+
+    <resultMap id="OutboxEventMap" type="com.platform.ticket.event.OutboxEvent">
+        <id property="id" column="id"/>
+        <result property="aggregateType" column="aggregate_type"/>
+        <result property="aggregateId" column="aggregate_id"/>
+        <result property="eventType" column="event_type"/>
+        <result property="routingKey" column="routing_key"/>
+        <result property="payload" column="payload"/>
+        <result property="status" column="status"/>
+        <result property="attempts" column="attempts"/>
+        <result property="nextAttemptAt" column="next_attempt_at"/>
+        <result property="lastError" column="last_error"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="publishedAt" column="published_at"/>
+    </resultMap>
+
+    <!--
+        拉取可投递的 outbox 批次, 通过 status + next_attempt_at 双重过滤.
+        并发安全: MySQL 8 提供 FOR UPDATE SKIP LOCKED, 多实例部署时
+        每个 relay 仅获取未被其他事务锁住的行, 防止重复抢占.
+    -->
+    <select id="selectPendingBatch" resultMap="OutboxEventMap">
+        SELECT id, aggregate_type, aggregate_id, event_type, routing_key,
+               payload, status, attempts, next_attempt_at,
+               last_error, created_at, published_at
+          FROM outbox_event
+         WHERE status = 0
+           AND next_attempt_at &lt;= #{now}
+         ORDER BY id ASC
+         LIMIT #{batchSize}
+         FOR UPDATE SKIP LOCKED
+    </select>
+
+    <update id="markPublished">
+        UPDATE outbox_event
+           SET status = 1,
+               published_at = #{publishedAt},
+               last_error = NULL
+         WHERE id = #{id}
+    </update>
+
+    <update id="markFailed">
+        UPDATE outbox_event
+           SET attempts = attempts + 1,
+               last_error = #{lastError},
+               next_attempt_at = #{nextAttemptAt},
+               status = CASE WHEN attempts + 1 &gt;= #{maxAttempts} THEN 2 ELSE 0 END
+         WHERE id = #{id}
+    </update>
+
+    <select id="countPending" resultType="long">
+        SELECT COUNT(*) FROM outbox_event WHERE status = 0
+    </select>
+
+    <select id="countFailed" resultType="long">
+        SELECT COUNT(*) FROM outbox_event WHERE status = 2
+    </select>
+
+    <select id="oldestPendingSeconds" resultType="long">
+        SELECT COALESCE(TIMESTAMPDIFF(SECOND, MIN(created_at), NOW()), 0)
+          FROM outbox_event
+         WHERE status = 0
+    </select>
+
+    <select id="selectByAggregateId" resultMap="OutboxEventMap">
+        SELECT id, aggregate_type, aggregate_id, event_type, routing_key,
+               payload, status, attempts, next_attempt_at,
+               last_error, created_at, published_at
+          FROM outbox_event
+         WHERE aggregate_id = #{aggregateId}
+         ORDER BY id ASC
+    </select>
+
+</mapper>

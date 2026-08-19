@@ -1,0 +1,154 @@
+version: "3.8"
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: ticket-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-smart_ticket}
+      TZ: Asia/Shanghai
+    ports:
+      - "${MYSQL_PORT:-3307}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/init:/docker-entrypoint-initdb.d
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-root}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Phase 4: RabbitMQ - 事件总线 (topic exchange + analytics consumer)
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: ticket-rabbitmq
+    restart: unless-stopped
+    profiles: ["phase4", "phase5", "phase6"]
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - ./rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
+      - rabbitmq_data:/var/lib/rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Phase 6: Ollama embedding 服务 (nomic-embed-text)
+  # 注意: Ollama 首次拉取后需要下载模型 nomic-embed-text (~274MB)
+  # 模型下载命令: docker exec ticket-ollama ollama pull nomic-embed-text
+  # 容器启动后 API 约 10s 内可用，KNN 不可用时检索降级到纯 BM25，不影响主流程
+  ollama:
+    image: ollama/ollama:0.32.14
+    container_name: ticket-ollama
+    restart: unless-stopped
+    profiles: ["phase6"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    command: serve
+    healthcheck:
+      # Ollama 镜像无 curl, 用 wget 探测. /api/version 仅在 API server 启动后可达.
+      test: ["CMD-SHELL", "wget -q -O - http://localhost:11434/api/version > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  # Phase 5 启用 Elasticsearch
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.4
+    container_name: ticket-elasticsearch
+    restart: unless-stopped
+    profiles: ["phase4", "phase5", "phase6"]
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+    ports:
+      - "9200:9200"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health | grep -E 'green|yellow' >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  ticket-java:
+    image: smart-ticket-java:local
+    container_name: ticket-java
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      # ollama 非强制依赖: KNN 不可用时 Java 仍可启动, BM25 通道照常工作
+      # ollama:
+      #   condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/smart_ticket?useSSL=false&serverTimezone=Asia/Shanghai&useUnicode=true&characterEncoding=utf8&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: "5672"
+      SPRING_RABBITMQ_USERNAME: guest
+      SPRING_RABBITMQ_PASSWORD: guest
+      OUTBOX_RELAY_ENABLED: "true"
+      SPRING_ELASTICSEARCH_URIS: http://elasticsearch:9200
+      KNOWLEDGE_SEARCH_ENABLED: "true"
+      JWT_SECRET: smart-ticket-platform-please-change-this-secret-in-production-2026
+      # Phase 3: 容器内无 Ollama, 启用 Mock LLM 让 RAG 链路可验证.
+      # 部署到有 Ollama 的环境改为 false.
+      KNOWLEDGE_MOCK: "true"
+      OLLAMA_EMBED_BASE_URL: http://ollama:11434
+    ports:
+      - "8080:8080"
+
+  ticket-python:
+    build: ../smart-ticket-python
+    container_name: ticket-python
+    restart: unless-stopped
+    ports:
+      - "8001:8001"
+    volumes:
+      - ../smart-ticket-python/models:/app/models
+      - ../smart-ticket-python/data:/app/data
+
+  # Optional: Prometheus server (启用方式: --profile monitoring)
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: ticket-prometheus
+    restart: unless-stopped
+    profiles: ["monitoring"]
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+
+volumes:
+  mysql_data:
+  es_data:
+  rabbitmq_data:
+  ollama_data:
+  prometheus_data:

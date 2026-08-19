@@ -1,0 +1,91 @@
+{
+  "rabbit_version": "3.13.0",
+  "users": [
+    {
+      "name": "guest",
+      "password": "guest",
+      "tags": ["administrator"]
+    }
+  ],
+  "vhosts": [
+    {
+      "name": "/"
+    }
+  ],
+  "permissions": [
+    {
+      "user": "guest",
+      "vhost": "/",
+      "configure": [".*"],
+      "write": [".*"],
+      "read": [".*"]
+    }
+  ],
+  "policies": [],
+  "exchanges": [
+    {
+      "name": "ticket-events",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    }
+  ],
+  "queues": [
+    {
+      "name": "ticket.audit.q",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
+    },
+    {
+      "name": "knowledge.analytics.q",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
+    },
+    {
+      "name": "knowledge.indexed.q",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
+    }
+  ],
+  "bindings": [
+    {
+      "source": "ticket-events",
+      "vhost": "/",
+      "destination": "ticket.audit.q",
+      "destination_type": "queue",
+      "routing_key": "ticket.*",
+      "arguments": {}
+    },
+    {
+      "source": "ticket-events",
+      "vhost": "/",
+      "destination": "knowledge.analytics.q",
+      "destination_type": "queue",
+      "routing_key": "knowledge.asked",
+      "arguments": {}
+    },
+    {
+      "source": "ticket-events",
+      "vhost": "/",
+      "destination": "knowledge.indexed.q",
+      "destination_type": "queue",
+      "routing_key": "knowledge.indexed",
+      "arguments": {}
+    }
+  ]
+}
